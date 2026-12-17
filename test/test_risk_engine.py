@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from src.risk_engine import compute_log_returns, run_portfolio_risk_analysis, simulate_gbm_paths
-
+from src.risk_engine import optimize_min_variance_weights, simulate_portfolio_paths
 
 def _make_synthetic_prices(n_days: int = 300, seed: int = 7) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
@@ -42,3 +42,20 @@ def test_cvar_exceeds_or_equals_var():
     assert report.hist_cvar_95 >= report.hist_var_95
     assert report.mc_cvar_95 >= report.mc_var_95
     assert report.p05_terminal_value <= report.median_terminal_value <= report.p95_terminal_value
+
+def test_fat_tailed_student_t_and_bootstrap_shapes():
+    prices = _make_synthetic_prices()
+    log_rets = compute_log_returns(prices)
+    w = np.array([0.4, 0.3, 0.3])
+
+    for method in ("gbm", "student_t", "bootstrap"):
+        paths = simulate_portfolio_paths(log_rets, w, initial_capital=100_000.0, horizon_days=30, n_sims=500, method=method)
+        assert paths.shape == (500, 31)
+        assert np.allclose(paths[:, 0], 100_000.0)
+
+
+def test_min_variance_weights_valid():
+    prices = _make_synthetic_prices()
+    w = optimize_min_variance_weights(prices, max_weight=0.50)
+    assert np.isclose(w.sum(), 1.0)
+    assert np.all(w >= 0.0) and np.all(w <= 0.50 + 1e-6)    

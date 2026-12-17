@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pandas as pd
-import streamlit as st
 import yfinance as yf
 
 DEFAULT_NSE_TICKERS = [
@@ -14,42 +13,34 @@ DEFAULT_NSE_TICKERS = [
     "BHARTIARTL.NS",
     "ITC.NS",
     "LT.NS",
-    "TATAMOTORS.NS",
+    "BAJFINANCE.NS",
 ]
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
 def fetch_nse_prices(tickers: list[str], period: str = "3y") -> pd.DataFrame:
-    """
-    Download dividend- and split-adjusted closing prices for NSE tickers via yfinance.
-    """
+    """Download adjusted daily closing prices for NSE tickers and align overlapping dates."""
     clean_tickers = [t.strip().upper() for t in tickers if t.strip()]
-    if len(clean_tickers) < 2:
-        raise ValueError("Select at least 2 NSE tickers to model portfolio correlation.")
+    if not clean_tickers:
+        raise ValueError("At least one ticker symbol must be provided.")
 
     raw = yf.download(
         tickers=clean_tickers,
         period=period,
+        interval="1d",
         auto_adjust=True,
         progress=False,
-        threads=True,
     )
-
     if raw.empty:
-        raise ValueError("No market data returned. Check ticker symbols (e.g., RELIANCE.NS).")
+        raise ValueError("No market data returned. Verify ticker symbols and internet connection.")
 
-    close = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw[["Close"]]
-    if not isinstance(raw.columns, pd.MultiIndex) and len(clean_tickers) == 1:
-        close.columns = clean_tickers
-
-    # Drop tickers with entirely missing data and align overlapping trading dates
-    close = close.dropna(axis=1, how="all").ffill().dropna()
+    close = raw["Close"].copy() if isinstance(raw.columns, pd.MultiIndex) else raw[["Close"]].rename(columns={"Close": clean_tickers[0]})
+    close = close.dropna(axis=1, how="all").dropna(axis=0, how="any")
 
     missing = set(clean_tickers) - set(close.columns)
     if missing:
-        raise ValueError(f"Could not fetch data for: {', '.join(sorted(missing))}")
+        raise ValueError(f"Missing or invalid price history for: {', '.join(sorted(missing))}")
 
     if len(close) < 60:
-        raise ValueError("Insufficient overlapping trading history (need at least 60 trading days).")
+        raise ValueError("Insufficient overlapping trading history (< 60 days) for reliable covariance estimation.")
 
     return close[clean_tickers]
